@@ -281,23 +281,26 @@ class TestIntegrations:
         import sys
 
         # Save original modules to restore them after the test
-        original_modules=sys.modules.copy()
+        original_modules = sys.modules.copy()
+        injected_keys = ["llama_index", "llama_index.core.evaluation", "bharatrag.integrations.llamaindex"]
 
-        #Prevent llama_index imports by setting them to None in sys.modules
-        sys.modules['llama_index']=None
-        sys.modules['llama_index.core.evaluation']=None
+        try:
+            # Prevent llama_index imports by setting them to None in sys.modules
+            sys.modules["llama_index"] = None
+            sys.modules["llama_index.core.evaluation"] = None
 
-        #Remove cached integration module to force Python to re-evaluate the import
-        if "bharatrag.integrations.llamaindex" in sys.modules:
-            del sys.modules["bharatrag.integrations.llamaindex"]
+            # Remove cached integration module to force Python to re-evaluate the import
+            sys.modules.pop("bharatrag.integrations.llamaindex", None)
 
-            try:
-                with pytest.raises(ImportError, match="Could not import llama_index"):
-                    from bharatrag.integrations.llamaindex import BharatRAGLlamaIndexEvaluator
-            finally:
-                # Restore the original state of sys.modules
-                sys.modules.clear()
-        sys.modules.update(original_modules)
+            with pytest.raises(ImportError, match="Could not import llama_index"):
+                from bharatrag.integrations.llamaindex import BharatRAGLlamaIndexEvaluator  # noqa: F401
+        finally:
+            # Safely restore original state of sys.modules without leaking None entries
+            for key in injected_keys:
+                if key in original_modules:
+                    sys.modules[key] = original_modules[key]
+                else:
+                    sys.modules.pop(key, None)
 
     # Mock integration test for llamaindex evaluator
     def test_llamaindex_evaluator_mocked(self):
