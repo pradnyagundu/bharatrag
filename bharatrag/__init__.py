@@ -43,7 +43,9 @@ def evaluate(
     contexts: list,
     answers: list,
     language: str = "hindi",
-    groundedness_threshold=0.45 #Sensitivity threshold for claim context matching
+    groundedness_threshold: float = 0.45,
+    *,
+    include_samples: bool = False,
 ) -> dict:
     """
     Evaluate a RAG system on Indian language data.
@@ -54,6 +56,8 @@ def evaluate(
         answers:   list of generated answers
         language:  one of the supported languages (run 'bharatrag languages'
                    for the full list, or inspect bharatrag._SUPPORTED_LANGUAGES)
+        groundedness_threshold: minimum similarity for matching a claim to its context
+        include_samples: include per-sample scores in input order under "samples"
 
     Returns:
         dict with scores for each metric
@@ -129,5 +133,20 @@ def evaluate(
          results["answer_relevance"]) / 3,
         4
     )
+
+    if include_samples:
+        results["samples"] = [
+            {
+                "context_relevance": context_score,
+                "groundedness": groundedness_score,
+                "answer_relevance": answer_score,
+                "overall": round(
+                    (context_score + groundedness_score + answer_score) / 3, 4
+                ),
+            }
+            for context_score, groundedness_score, answer_score in zip(
+                cr_scores, gr_scores, ar_scores
+            )
+        ]
 
     return results

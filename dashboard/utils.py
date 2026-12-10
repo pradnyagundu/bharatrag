@@ -11,10 +11,6 @@ from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence, Tuple
 
 from bharatrag import evaluate
-from bharatrag.embeddings.indic_embeddings import IndicEmbedder
-from bharatrag.metrics.answer_relevance import AnswerRelevance
-from bharatrag.metrics.context_relevance import ContextRelevance
-from bharatrag.metrics.groundedness import Groundedness
 
 
 # Dynamic: always in sync with the core library — never hardcode here.
@@ -146,9 +142,7 @@ def run_evaluation(
 ) -> EvaluationReport:
     """Evaluate a batch and produce its aggregate and individual scores.
 
-    Aggregate metrics are computed with :func:`bharatrag.evaluate`. Individual
-    rows use BharatRAG's existing metric classes with one shared embedder,
-    avoiding any dashboard-owned scoring logic or repeated model loading.
+    The summary and individual rows share scores from a single evaluation pass.
 
     Args:
         samples: Complete RAG examples to evaluate.
@@ -162,44 +156,20 @@ def run_evaluation(
     """
     validate_samples(samples, language)
 
-    summary = MetricScores.from_evaluation(
-        evaluate(
-            questions=[sample.question for sample in samples],
-            contexts=[list(sample.contexts) for sample in samples],
-            answers=[sample.answer for sample in samples],
-            language=language,
-        )
+    result = evaluate(
+        questions=[sample.question for sample in samples],
+        contexts=[list(sample.contexts) for sample in samples],
+        answers=[sample.answer for sample in samples],
+        language=language,
+        include_samples=True,
     )
-
-    embedder = IndicEmbedder(language=language)
-    context_relevance = ContextRelevance(language=language, embedder=embedder)
-    groundedness = Groundedness(language=language, embedder=embedder)
-    answer_relevance = AnswerRelevance(language=language, embedder=embedder)
-
-    detailed_samples = []
-    for sample in samples:
-        context_score = context_relevance.score(sample.question, list(sample.contexts))
-        groundedness_score = groundedness.score(sample.answer, list(sample.contexts))
-        answer_score = answer_relevance.score(sample.question, sample.answer)
-        detailed_samples.append(
-            SampleEvaluation(
-                sample=sample,
-                scores=MetricScores(
-                    context_relevance=context_score,
-                    groundedness=groundedness_score,
-                    answer_relevance=answer_score,
-                    overall=round(
-                        (context_score + groundedness_score + answer_score) / 3,
-                        4,
-                    ),
-                ),
-            )
-        )
-
     return EvaluationReport(
         language=language,
-        summary=summary,
-        samples=tuple(detailed_samples),
+        summary=MetricScores.from_evaluation(result),
+        samples=tuple(
+            SampleEvaluation(sample, MetricScores.from_evaluation(scores))
+            for sample, scores in zip(samples, result["samples"])
+        ),
     )
 
 
