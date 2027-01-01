@@ -10,6 +10,7 @@ without triggering the macOS tokenizer deadlock.
 """
 
 import logging
+import threading
 import numpy as np
 
 
@@ -35,6 +36,7 @@ SUPPORTED_LANGUAGES: tuple = tuple(INDIC_MODELS.keys())
 
 # Module-level cache: one SentenceTransformer instance per language
 _model_cache: dict = {}
+_model_cache_lock = threading.Lock()
 
 
 def _cosine_similarity_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -90,17 +92,18 @@ class IndicEmbedder:
         SentenceTransformer is imported HERE (lazily) — not at the top of the
         module — so importing indic_embeddings never triggers PyTorch loading.
         """
-        if language not in _model_cache:
-            # Lazy import: PyTorch only loads when a model is actually needed.
-            from sentence_transformers import SentenceTransformer
-            logger.info(
-                "Loading embedding model for %s: %s", language, model_name
-            )
-            _model_cache[language] = SentenceTransformer(model_name)
-            logger.info("Model loaded successfully!")
-        else:
-            logger.debug("Reusing cached model for %s", language)
-        return _model_cache[language]
+        with _model_cache_lock:
+            if language not in _model_cache:
+                # Lazy import: PyTorch only loads when a model is actually needed.
+                from sentence_transformers import SentenceTransformer
+                logger.info(
+                    "Loading embedding model for %s: %s", language, model_name
+                )
+                _model_cache[language] = SentenceTransformer(model_name)
+                logger.info("Model loaded successfully!")
+            else:
+                logger.debug("Reusing cached model for %s", language)
+            return _model_cache[language]
 
     def embed(self, text: str) -> np.ndarray:
         """
