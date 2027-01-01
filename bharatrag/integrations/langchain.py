@@ -1,5 +1,14 @@
 from typing import Any, Optional
-from bharatrag import evaluate
+from bharatrag import (
+    AnswerRelevance,
+    ContextRelevance,
+    Groundedness,
+    IndicEmbedder,
+    evaluate,
+)
+
+_SINGLE_METRICS = ("context_relevance", "groundedness", "answer_relevance")
+_ALLOWED_EVAL_KWARGS = frozenset({"groundedness_threshold"})
 
 try:
     from langchain_core.evaluation import StringEvaluator
@@ -73,9 +82,34 @@ class BharatRAGLangChainEvaluator(StringEvaluator):
 
         # LangChain reference might be a single string. Convert to list format for BharatRAG.
         contexts = [reference] if isinstance(reference, str) else list(reference)
+        question = input or ""
+
+        if self.metric in _SINGLE_METRICS:
+            unexpected = set(self.evaluation_kwargs) - _ALLOWED_EVAL_KWARGS
+            if unexpected:
+                names = ", ".join(sorted(unexpected))
+                raise TypeError(f"unexpected keyword argument(s): {names}")
+
+            # Load only the requested metric so single-metric evaluations avoid
+            # running and discarding the other two RAG triad metrics.
+            embedder = IndicEmbedder(language=self.language)
+            if self.metric == "context_relevance":
+                score = ContextRelevance(
+                    language=self.language, embedder=embedder
+                ).score(question, contexts)
+            elif self.metric == "groundedness":
+                threshold = self.evaluation_kwargs.get("groundedness_threshold", 0.45)
+                score = Groundedness(
+                    language=self.language, threshold=threshold, embedder=embedder
+                ).score(prediction, contexts)
+            else:
+                score = AnswerRelevance(
+                    language=self.language, embedder=embedder
+                ).score(question, prediction)
+            return {"score": score}
 
         results = evaluate(
-            questions=[input or ""],
+            questions=[question],
             contexts=[contexts],
             answers=[prediction],
             language=self.language,
